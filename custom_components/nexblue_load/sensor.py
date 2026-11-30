@@ -359,9 +359,11 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
             _first_existing(
                 data,
                 (
-                    "solar_total_energy",
+                    "stage_solar_total_energy",
                     "solar_energy_total",
                     "energy.solar_total_kwh",
+                    "pv_total_energy",
+                    "pv_energy_total",
                 ),
             )
         ),
