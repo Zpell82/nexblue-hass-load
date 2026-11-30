@@ -42,6 +42,58 @@ def _first_existing(data: dict[str, Any], candidates: tuple[str, ...]) -> Any:
     return None
 
 
+def _as_float(value: Any) -> float | None:
+    """Convert value to float if possible."""
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _kw_to_w(value_kw: Any) -> float | None:
+    """Convert kW value to W."""
+    number = _as_float(value_kw)
+    if number is None:
+        return None
+    return round(number * 1000.0, 2)
+
+
+def _average_list(values: Any, *, absolute: bool = False) -> float | None:
+    """Return average from numeric list values."""
+    if not isinstance(values, list) or not values:
+        return None
+    numeric = [_as_float(v) for v in values]
+    filtered = [v for v in numeric if v is not None]
+    if not filtered:
+        return None
+    if absolute:
+        filtered = [abs(v) for v in filtered]
+    return round(sum(filtered) / len(filtered), 2)
+
+
+def _detector_power_w(data: dict[str, Any]) -> float | None:
+    """Return detector power in W from kW field."""
+    return _kw_to_w(_first_existing(data, ("power_usage", "detector.power_usage")))
+
+
+def _grid_import_w(data: dict[str, Any]) -> float | None:
+    """Map signed detector power to import power."""
+    power = _detector_power_w(data)
+    if power is None:
+        return None
+    return round(max(power, 0.0), 2)
+
+
+def _grid_export_w(data: dict[str, Any]) -> float | None:
+    """Map signed detector power to export power."""
+    power = _detector_power_w(data)
+    if power is None:
+        return None
+    return round(max(-power, 0.0), 2)
+
+
 @dataclass(frozen=True, kw_only=True)
 class NexblueSensorEntityDescription(SensorEntityDescription):
     """Nexblue sensor entity description."""
@@ -64,7 +116,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
                 "house.power_w",
                 "meter.house_power_w",
             ),
-        ),
+        )
+        or _detector_power_w(data),
     ),
     NexblueSensorEntityDescription(
         key="grid_import_power",
@@ -74,7 +127,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         value_fn=lambda data: _first_existing(
             data,
             ("grid_import_w", "import_w", "grid.import_w", "meter.grid_import_w"),
-        ),
+        )
+        or _grid_import_w(data),
     ),
     NexblueSensorEntityDescription(
         key="grid_export_power",
@@ -84,7 +138,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         value_fn=lambda data: _first_existing(
             data,
             ("grid_export_w", "export_w", "grid.export_w", "meter.grid_export_w"),
-        ),
+        )
+        or _grid_export_w(data),
     ),
     NexblueSensorEntityDescription(
         key="energy_today",
@@ -93,7 +148,13 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _first_existing(
             data,
-            ("energy_today_kwh", "today_kwh", "energy.today_kwh"),
+            (
+                "energy_today_kwh",
+                "today_kwh",
+                "energy.today_kwh",
+                "today_energy",
+                "daily_energy",
+            ),
         ),
     ),
     NexblueSensorEntityDescription(
@@ -103,7 +164,13 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _first_existing(
             data,
-            ("energy_total_kwh", "total_kwh", "energy.total_kwh"),
+            (
+                "energy_total_kwh",
+                "total_kwh",
+                "energy.total_kwh",
+                "total_energy",
+                "solar_total_energy",
+            ),
         ),
     ),
     NexblueSensorEntityDescription(
@@ -114,7 +181,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         value_fn=lambda data: _first_existing(
             data,
             ("line_voltage_v", "voltage_v", "grid.voltage_v"),
-        ),
+        )
+        or _average_list(_first_existing(data, ("voltage", "detector.voltage"))),
     ),
     NexblueSensorEntityDescription(
         key="line_current",
@@ -124,7 +192,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         value_fn=lambda data: _first_existing(
             data,
             ("line_current_a", "current_a", "grid.current_a"),
-        ),
+        )
+        or _average_list(_first_existing(data, ("current", "detector.current")), absolute=True),
     ),
 )
 
