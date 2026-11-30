@@ -2,7 +2,7 @@
   "domain": "nexblue_load",
   "name": "Nexblue Load",
   "codeowners": [
-    "@pc942808"
+    "@zpell"
   ],
   "config_flow": true,
   "dependencies": [],
