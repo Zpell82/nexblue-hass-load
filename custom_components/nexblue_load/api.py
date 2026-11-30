@@ -257,6 +257,32 @@ class NexblueLoadApiClient:
         except ClientError:
             pass
 
+        # Detector list is the reliable source for ZEN serials on some accounts.
+        try:
+            async with self._session.get(
+                f"{self._base_url}/detector/list",
+                headers=headers,
+                timeout=15,
+            ) as response:
+                if response.status < 400:
+                    payload = await response.json(content_type=None)
+                    detectors: list[Any] = []
+                    if isinstance(payload, dict):
+                        value = payload.get("detector_list")
+                        if isinstance(value, list):
+                            detectors = value
+
+                    for detector in detectors:
+                        if not isinstance(detector, dict):
+                            continue
+                        serial = detector.get("serial_number")
+                        if not isinstance(serial, str) or not serial:
+                            continue
+                        label = detector.get("name") or serial
+                        candidate_map.setdefault(serial, str(label))
+        except ClientError:
+            pass
+
         valid_candidates: dict[str, str] = {}
         for candidate_id, label in candidate_map.items():
             candidate_path = f"/chargers/command/{candidate_id}/detector_status"
@@ -264,20 +290,38 @@ class NexblueLoadApiClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {token}",
             }
+            accepted = False
             try:
                 async with self._session.get(
                     f"{self._base_url}{candidate_path}",
                     headers=candidate_headers,
                     timeout=15,
                 ) as response:
-                    if response.status >= 400:
-                        continue
                     payload = await response.json(content_type=None)
-                    if isinstance(payload, dict):
-                        display_name = label if label != candidate_id else candidate_id
-                        valid_candidates[candidate_path] = f"{display_name} ({candidate_id})"
+                    if response.status < 400 and isinstance(payload, dict):
+                        accepted = True
+                    # Device can be offline but still be a valid id (timeout response).
+                    elif (
+                        response.status == 400
+                        and isinstance(payload, dict)
+                        and payload.get("code") == 2101
+                    ):
+                        accepted = True
             except ClientError:
-                continue
+                pass
+
+            if not accepted:
+                # Fallback verification for offline devices.
+                try:
+                    day_log = await self._async_get_day_static_log(candidate_id, candidate_headers)
+                    if isinstance(day_log, dict):
+                        accepted = True
+                except Exception:  # noqa: BLE001
+                    accepted = False
+
+            if accepted:
+                display_name = label if label != candidate_id else candidate_id
+                valid_candidates[candidate_path] = f"{display_name} ({candidate_id})"
 
         if not valid_candidates:
             raise NexblueLoadDiscoveryError(
