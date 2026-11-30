@@ -108,8 +108,12 @@ def _normalize_energy_kwh(value: Any) -> float | None:
     return round(number, 3)
 
 
-def _energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
-    """Calculate today's energy from detector day log payload."""
+def _latest_day_log_value(data: dict[str, Any], metric: str) -> float | None:
+    """Return latest timestamped metric from detector day log payload.
+
+    The API may include historical cumulative-like spikes in the same payload.
+    Using the newest timestamped value avoids summing incompatible entries.
+    """
     day_log = _first_existing(data, ("day_static_log",))
     if not isinstance(day_log, dict):
         return None
@@ -117,45 +121,50 @@ def _energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
     if not isinstance(rows, list):
         return None
 
-    total = 0.0
-    found = False
+    latest_timestamp: int | float | None = None
+    latest_value: float | None = None
+
     for row in rows:
         if not isinstance(row, dict):
             continue
-        value = _as_float(row.get("energy"))
+
+        ts = _as_float(row.get("timestamp"))
+        if ts is None:
+            continue
+
+        value = _as_float(row.get(metric))
         if value is None:
             continue
-        total += max(value, 0.0)
-        found = True
 
-    if not found:
-        return None
-    return round(total, 3)
+        if latest_timestamp is None or ts > latest_timestamp:
+            latest_timestamp = ts
+            latest_value = value
+
+    if latest_value is not None:
+        return _normalize_energy_kwh(latest_value)
+
+    # Fallback when timestamp is missing in all rows.
+    fallback_value: float | None = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        value = _as_float(row.get(metric))
+        if value is None:
+            continue
+        fallback_value = value
+
+    return _normalize_energy_kwh(fallback_value)
+
+
+def _energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
+    """Calculate today's energy from detector day log payload."""
+    return _latest_day_log_value(data, "energy")
+
 
 
 def _solar_energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
     """Calculate today's solar stage energy from detector day log payload."""
-    day_log = _first_existing(data, ("day_static_log",))
-    if not isinstance(day_log, dict):
-        return None
-    rows = day_log.get("result")
-    if not isinstance(rows, list):
-        return None
-
-    total = 0.0
-    found = False
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        value = _as_float(row.get("stage_solar_energy"))
-        if value is None:
-            continue
-        total += max(value, 0.0)
-        found = True
-
-    if not found:
-        return None
-    return round(total, 3)
+    return _latest_day_log_value(data, "stage_solar_energy")
 
 
 def _detector_power_w(data: dict[str, Any]) -> float | None:
