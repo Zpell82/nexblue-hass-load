@@ -87,16 +87,11 @@ class NexblueLoadApiClient:
 
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
 
-        # Nexblue flow in this integration uses MD5 password format only.
-        is_md5_input = (
-            len(self._password) == 32
-            and all(ch in "0123456789abcdefABCDEF" for ch in self._password)
-        )
-        password_candidates: list[str] = [
-            self._password.lower()
-            if is_md5_input
-            else hashlib.md5(self._password.encode("utf-8")).hexdigest()
-        ]
+        # Try exactly what user entered first, then MD5 fallback.
+        password_candidates: list[str] = [self._password]
+        md5_candidate = hashlib.md5(self._password.encode("utf-8")).hexdigest()
+        if md5_candidate.lower() != self._password.lower():
+            password_candidates.append(md5_candidate)
 
         last_auth_error: Exception | None = None
 

@@ -40,7 +40,7 @@ If you use Nexblue cloud auth, set:
 The integration will then:
 
 1. Request token from `POST https://api.nexblue.com/accounts/get_token`
-2. Use MD5 password format for token login (if plain password is entered, integration converts it to MD5)
+2. Try password exactly as entered, then retry once with MD5(password)
 3. Use `Authorization: Bearer <IdToken>` on status requests
 4. Automatically refresh by re-login on `401` once
 
