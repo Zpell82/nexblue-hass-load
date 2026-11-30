@@ -5,12 +5,24 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from aiohttp import ClientError
+from aiohttp import ClientError, ClientResponseError
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 LOGGER = logging.getLogger(__name__)
+
+
+class NexblueLoadApiError(Exception):
+    """Base exception for Nexblue API errors."""
+
+
+class NexblueLoadInvalidAuthError(NexblueLoadApiError):
+    """Raised when authentication fails."""
+
+
+class NexblueLoadCannotConnectError(NexblueLoadApiError):
+    """Raised when API cannot be reached."""
 
 
 class NexblueLoadApiClient:
@@ -90,8 +102,12 @@ class NexblueLoadApiClient:
 
                 self._id_token = token
                 return token
+        except ClientResponseError as err:
+            if err.status in (400, 401, 403):
+                raise NexblueLoadInvalidAuthError("Invalid Nexblue credentials") from err
+            raise NexblueLoadCannotConnectError(f"Token request failed: {err}") from err
         except ClientError as err:
-            raise RuntimeError(f"Token request failed: {err}") from err
+            raise NexblueLoadCannotConnectError(f"Token request failed: {err}") from err
 
     async def _async_request_status(self, auth_headers: dict[str, str]) -> dict[str, Any]:
         """Call the status endpoint and parse JSON payload."""
@@ -115,9 +131,9 @@ class NexblueLoadApiClient:
 
         try:
             return await self._async_request_status(headers)
-        except ClientError as err:
+        except ClientResponseError as err:
             # If cloud token expired, refresh token once and retry.
-            if getattr(err, "status", None) == 401 and self._username and self._password:
+            if err.status == 401 and self._username and self._password:
                 LOGGER.debug("Received 401; refreshing Nexblue token and retrying once")
                 self._id_token = None
                 refreshed_token = await self._async_get_id_token(force_refresh=True)
@@ -125,4 +141,9 @@ class NexblueLoadApiClient:
                 if refreshed_token:
                     retry_headers["Authorization"] = f"Bearer {refreshed_token}"
                 return await self._async_request_status(retry_headers)
-            raise RuntimeError(f"API request failed: {err}") from err
+
+            if err.status in (401, 403):
+                raise NexblueLoadInvalidAuthError("Unauthorized when calling status endpoint") from err
+            raise NexblueLoadCannotConnectError(f"API request failed: {err}") from err
+        except ClientError as err:
+            raise NexblueLoadCannotConnectError(f"API request failed: {err}") from err

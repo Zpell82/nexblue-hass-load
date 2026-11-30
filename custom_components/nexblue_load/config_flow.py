@@ -10,6 +10,12 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 
+from .api import (
+    NexblueLoadApiClient,
+    NexblueLoadCannotConnectError,
+    NexblueLoadInvalidAuthError,
+)
+
 from .const import (
     CONF_API_KEY,
     CONF_BASE_URL,
@@ -35,19 +41,48 @@ class NexblueLoadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            await self.async_set_unique_id(user_input[CONF_BASE_URL])
-            self._abort_if_unique_id_configured()
+            data = {
+                CONF_BASE_URL: user_input[CONF_BASE_URL],
+                CONF_API_KEY: user_input.get(CONF_API_KEY) or None,
+                CONF_USERNAME: user_input.get(CONF_USERNAME) or None,
+                CONF_PASSWORD: user_input.get(CONF_PASSWORD) or None,
+                CONF_STATUS_PATH: user_input.get(CONF_STATUS_PATH, DEFAULT_STATUS_PATH),
+            }
 
-            return self.async_create_entry(
-                title=user_input.get(CONF_NAME, DEFAULT_NAME),
-                data={
-                    CONF_BASE_URL: user_input[CONF_BASE_URL],
-                    CONF_API_KEY: user_input.get(CONF_API_KEY) or None,
-                    CONF_USERNAME: user_input.get(CONF_USERNAME) or None,
-                    CONF_PASSWORD: user_input.get(CONF_PASSWORD) or None,
-                    CONF_STATUS_PATH: user_input.get(CONF_STATUS_PATH, DEFAULT_STATUS_PATH),
-                },
-            )
+            username = data[CONF_USERNAME]
+            password = data[CONF_PASSWORD]
+            if (username and not password) or (password and not username):
+                errors["base"] = "auth_incomplete"
+            else:
+                client = NexblueLoadApiClient(
+                    hass=self.hass,
+                    base_url=data[CONF_BASE_URL],
+                    api_key=data[CONF_API_KEY],
+                    username=data[CONF_USERNAME],
+                    password=data[CONF_PASSWORD],
+                    status_path=data[CONF_STATUS_PATH],
+                )
+
+                try:
+                    await client.async_get_status()
+                except NexblueLoadInvalidAuthError:
+                    errors["base"] = "invalid_auth"
+                except NexblueLoadCannotConnectError:
+                    errors["base"] = "cannot_connect"
+                except Exception:
+                    errors["base"] = "unknown"
+
+            if not errors:
+                unique_id = (
+                    f"{data[CONF_BASE_URL].rstrip('/')}{data[CONF_STATUS_PATH]}".lower()
+                )
+                await self.async_set_unique_id(unique_id)
+                self._abort_if_unique_id_configured()
+
+                return self.async_create_entry(
+                    title=user_input.get(CONF_NAME, DEFAULT_NAME),
+                    data=data,
+                )
 
         data_schema = vol.Schema(
             {

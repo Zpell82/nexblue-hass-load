@@ -1,6 +1,11 @@
 {
   "title": "Nexblue Load",
   "config": {
+    "error": {
+      "cannot_connect": "Failed to connect",
+      "invalid_auth": "Invalid authentication",
+      "auth_incomplete": "Fill in both username and password"
+    },
     "step": {
       "user": {
         "title": "Set up Nexblue Load",
