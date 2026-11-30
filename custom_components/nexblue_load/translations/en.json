@@ -1,0 +1,52 @@
+{
+  "title": "Nexblue Load",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Nexblue Load",
+        "description": "Connect to your Nexblue load balancer API",
+        "data": {
+          "name": "Name",
+          "base_url": "Base URL",
+          "api_key": "API key",
+          "status_path": "Status path"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Nexblue Load options",
+        "data": {
+          "scan_interval": "Update interval (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "house_power": {
+        "name": "House Power"
+      },
+      "grid_import_power": {
+        "name": "Grid Import Power"
+      },
+      "grid_export_power": {
+        "name": "Grid Export Power"
+      },
+      "energy_today": {
+        "name": "Energy Today"
+      },
+      "energy_total": {
+        "name": "Energy Total"
+      },
+      "line_voltage": {
+        "name": "Line Voltage"
+      },
+      "line_current": {
+        "name": "Line Current"
+      }
+    }
+  }
+}
