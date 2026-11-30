@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from aiohttp import ClientError
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+LOGGER = logging.getLogger(__name__)
 
 
 class NexblueLoadApiClient:
@@ -18,32 +21,90 @@ class NexblueLoadApiClient:
         hass: HomeAssistant,
         base_url: str,
         api_key: str | None,
+        username: str | None,
+        password: str | None,
         status_path: str,
     ) -> None:
         self._session = async_get_clientsession(hass)
         self._base_url = base_url.rstrip("/")
         self._status_path = status_path if status_path.startswith("/") else f"/{status_path}"
-        self._api_key = api_key
+        self._api_key = api_key or None
+        self._username = username or None
+        self._password = password or None
+        self._id_token: str | None = None
+        self._token_url = "https://api.nexblue.com/accounts/get_token"
 
     @property
     def status_url(self) -> str:
         """Return full status URL."""
         return f"{self._base_url}{self._status_path}"
 
+    async def _async_get_id_token(self, force_refresh: bool = False) -> str | None:
+        """Return token from account credentials when configured."""
+        if not self._username or not self._password:
+            return None
+
+        if self._id_token and not force_refresh:
+            return self._id_token
+
+        payload = {"username": self._username, "password": self._password}
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+
+        try:
+            async with self._session.post(
+                self._token_url,
+                headers=headers,
+                json=payload,
+                timeout=15,
+            ) as response:
+                response.raise_for_status()
+                data = await response.json(content_type=None)
+                if not isinstance(data, dict):
+                    raise ValueError("Unexpected token response format")
+
+                token = (
+                    data.get("IdToken")
+                    or data.get("id_token")
+                    or data.get("access_token")
+                    or data.get("token")
+                )
+                if not token or not isinstance(token, str):
+                    raise ValueError("Token missing in login response")
+
+                self._id_token = token
+                return token
+        except ClientError as err:
+            raise RuntimeError(f"Token request failed: {err}") from err
+
+    async def _async_request_status(self, auth_headers: dict[str, str]) -> dict[str, Any]:
+        """Call the status endpoint and parse JSON payload."""
+        async with self._session.get(self.status_url, headers=auth_headers, timeout=15) as response:
+            response.raise_for_status()
+            data = await response.json(content_type=None)
+            if not isinstance(data, dict):
+                raise ValueError("Expected JSON object from load balancer API")
+            return data
+
     async def async_get_status(self) -> dict[str, Any]:
         """Fetch latest status payload."""
         headers: dict[str, str] = {"Accept": "application/json"}
-        if self._api_key:
-            # Keep both common auth styles to support different local APIs.
+        id_token = await self._async_get_id_token()
+        if id_token:
+            headers["Authorization"] = f"Bearer {id_token}"
+        elif self._api_key:
+            # Keep both common auth styles to support different APIs.
             headers["Authorization"] = f"Bearer {self._api_key}"
             headers["X-API-Key"] = self._api_key
 
         try:
-            async with self._session.get(self.status_url, headers=headers, timeout=15) as response:
-                response.raise_for_status()
-                data = await response.json(content_type=None)
-                if not isinstance(data, dict):
-                    raise ValueError("Expected JSON object from load balancer API")
-                return data
+            return await self._async_request_status(headers)
         except ClientError as err:
+            # If cloud token expired, refresh token once and retry.
+            if getattr(err, "status", None) == 401 and self._username and self._password:
+                LOGGER.debug("Received 401; refreshing Nexblue token and retrying once")
+                refreshed_token = await self._async_get_id_token(force_refresh=True)
+                retry_headers = {"Accept": "application/json"}
+                if refreshed_token:
+                    retry_headers["Authorization"] = f"Bearer {refreshed_token}"
+                return await self._async_request_status(retry_headers)
             raise RuntimeError(f"API request failed: {err}") from err

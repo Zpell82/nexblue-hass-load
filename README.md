@@ -21,9 +21,23 @@ Copy `custom_components/nexblue_load` into your Home Assistant config directory 
 2. Go to **Settings -> Devices & services -> Add integration**.
 3. Search for **Nexblue Load**.
 4. Enter:
-   - Base URL, for example: `http://192.168.1.50`
-   - API key (if required)
-   - Status path, for example: `/api/v1/loadbalancer/status`
+  - Base URL, for example: `https://api.nexblue.com`
+  - Status path, for example: `/chargers/command/<ZEN_ID>/detector_status`
+  - Either API key or Nexblue username/password
+
+## Nexblue cloud token flow (Issue #115 style)
+
+If you use Nexblue cloud auth, set:
+
+- Base URL: `https://api.nexblue.com`
+- Status path: `/chargers/command/<ZEN_ID>/detector_status`
+- Nexblue username/password in config flow
+
+The integration will then:
+
+1. Request token from `POST https://api.nexblue.com/accounts/get_token`
+2. Use `Authorization: Bearer <IdToken>` on status requests
+3. Automatically refresh by re-login on `401` once
 
 ## API payload mapping
 

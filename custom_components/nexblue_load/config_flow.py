@@ -13,8 +13,11 @@ from homeassistant.core import callback
 from .const import (
     CONF_API_KEY,
     CONF_BASE_URL,
+    CONF_PASSWORD,
     CONF_SCAN_INTERVAL,
     CONF_STATUS_PATH,
+    CONF_USERNAME,
+    DEFAULT_BASE_URL,
     DEFAULT_NAME,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_STATUS_PATH,
@@ -39,7 +42,9 @@ class NexblueLoadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 title=user_input.get(CONF_NAME, DEFAULT_NAME),
                 data={
                     CONF_BASE_URL: user_input[CONF_BASE_URL],
-                    CONF_API_KEY: user_input.get(CONF_API_KEY),
+                    CONF_API_KEY: user_input.get(CONF_API_KEY) or None,
+                    CONF_USERNAME: user_input.get(CONF_USERNAME) or None,
+                    CONF_PASSWORD: user_input.get(CONF_PASSWORD) or None,
                     CONF_STATUS_PATH: user_input.get(CONF_STATUS_PATH, DEFAULT_STATUS_PATH),
                 },
             )
@@ -47,8 +52,10 @@ class NexblueLoadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         data_schema = vol.Schema(
             {
                 vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
-                vol.Required(CONF_BASE_URL): str,
+                vol.Required(CONF_BASE_URL, default=DEFAULT_BASE_URL): str,
                 vol.Optional(CONF_API_KEY, default=""): str,
+                vol.Optional(CONF_USERNAME, default=""): str,
+                vol.Optional(CONF_PASSWORD, default=""): str,
                 vol.Required(CONF_STATUS_PATH, default=DEFAULT_STATUS_PATH): str,
             }
         )
