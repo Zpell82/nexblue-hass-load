@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import hashlib
 import logging
+import re
 from typing import Any
 
 from aiohttp import ClientError, ClientResponseError
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 LOGGER = logging.getLogger(__name__)
 
@@ -54,6 +57,46 @@ class NexblueLoadApiClient:
     def status_url(self) -> str:
         """Return full status URL."""
         return f"{self._base_url}{self._status_path}"
+
+    def _extract_detector_id_from_status_path(self) -> str | None:
+        """Extract detector/charger identifier from configured status path."""
+        match = re.search(r"/chargers/command/([^/]+)/detector_status", self._status_path)
+        if match:
+            return match.group(1)
+
+        match = re.search(r"/detector/([^/]+)/", self._status_path)
+        if match:
+            return match.group(1)
+
+        return None
+
+    async def _async_get_day_static_log(
+        self,
+        detector_id: str,
+        auth_headers: dict[str, str],
+    ) -> dict[str, Any] | None:
+        """Fetch daily detector energy log for better energy-today accuracy."""
+        now_local = dt_util.now()
+        start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        end_local = start_local + timedelta(days=1)
+
+        payload = {
+            "start_timestamp": int(start_local.timestamp()),
+            "end_timestamp": int(end_local.timestamp()),
+        }
+        day_log_url = f"{self._base_url}/detector/{detector_id}/get_day_static_log"
+
+        async with self._session.post(
+            day_log_url,
+            headers=auth_headers,
+            json=payload,
+            timeout=15,
+        ) as response:
+            response.raise_for_status()
+            data = await response.json(content_type=None)
+            if isinstance(data, dict):
+                return data
+            return None
 
     @staticmethod
     def _extract_token(data: dict[str, Any]) -> str | None:
@@ -261,7 +304,17 @@ class NexblueLoadApiClient:
         headers["Authorization"] = f"Bearer {id_token}"
 
         try:
-            return await self._async_request_status(headers)
+            status_data = await self._async_request_status(headers)
+            detector_id = self._extract_detector_id_from_status_path()
+            if detector_id:
+                try:
+                    day_log = await self._async_get_day_static_log(detector_id, headers)
+                    if day_log is not None:
+                        status_data["day_static_log"] = day_log
+                except Exception as err:  # noqa: BLE001
+                    LOGGER.debug("Could not fetch day static log: %s", err)
+
+            return status_data
         except ClientResponseError as err:
             # If cloud token expired, refresh token once and retry.
             if err.status == 401 and self._username and self._password:
@@ -271,7 +324,16 @@ class NexblueLoadApiClient:
                 retry_headers = {"Accept": "application/json"}
                 if refreshed_token:
                     retry_headers["Authorization"] = f"Bearer {refreshed_token}"
-                return await self._async_request_status(retry_headers)
+                status_data = await self._async_request_status(retry_headers)
+                detector_id = self._extract_detector_id_from_status_path()
+                if detector_id:
+                    try:
+                        day_log = await self._async_get_day_static_log(detector_id, retry_headers)
+                        if day_log is not None:
+                            status_data["day_static_log"] = day_log
+                    except Exception as err:  # noqa: BLE001
+                        LOGGER.debug("Could not fetch day static log after retry: %s", err)
+                return status_data
 
             if err.status in (401, 403):
                 raise NexblueLoadInvalidAuthError("Unauthorized when calling status endpoint") from err

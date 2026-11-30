@@ -108,6 +108,31 @@ def _normalize_energy_kwh(value: Any) -> float | None:
     return round(number, 3)
 
 
+def _energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
+    """Calculate today's energy from detector day log payload."""
+    day_log = _first_existing(data, ("day_static_log",))
+    if not isinstance(day_log, dict):
+        return None
+    rows = day_log.get("result")
+    if not isinstance(rows, list):
+        return None
+
+    total = 0.0
+    found = False
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        value = _as_float(row.get("energy"))
+        if value is None:
+            continue
+        total += max(value, 0.0)
+        found = True
+
+    if not found:
+        return None
+    return round(total, 3)
+
+
 def _detector_power_w(data: dict[str, Any]) -> float | None:
     """Return detector power in W from kW field."""
     return _kw_to_w(_first_existing(data, ("power_usage", "detector.power_usage")))
@@ -225,7 +250,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         translation_key="energy_today",
         name="Energy Today",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _normalize_energy_kwh(
+        value_fn=lambda data: _energy_today_from_day_static_log(data)
+        or _normalize_energy_kwh(
             _first_existing(
                 data,
                 (
