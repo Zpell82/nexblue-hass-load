@@ -60,6 +60,14 @@ def _kw_to_w(value_kw: Any) -> float | None:
     return round(number * 1000.0, 2)
 
 
+def _w_to_kw(value_w: Any) -> float | None:
+    """Convert W value to kW."""
+    number = _as_float(value_w)
+    if number is None:
+        return None
+    return round(number / 1000.0, 3)
+
+
 def _average_list(values: Any, *, absolute: bool = False) -> float | None:
     """Return average from numeric list values."""
     if not isinstance(values, list) or not values:
@@ -73,9 +81,66 @@ def _average_list(values: Any, *, absolute: bool = False) -> float | None:
     return round(sum(filtered) / len(filtered), 2)
 
 
+def _phase_value(values: Any, index: int, *, absolute: bool = False) -> float | None:
+    """Return one phase value from list."""
+    if not isinstance(values, list) or len(values) <= index:
+        return None
+    number = _as_float(values[index])
+    if number is None:
+        return None
+    if absolute:
+        number = abs(number)
+    return round(number, 2)
+
+
+def _normalize_energy_kwh(value: Any) -> float | None:
+    """Normalize energy values to kWh.
+
+    Some endpoints return Wh-like magnitudes for day counters; convert when values
+    are unrealistically large for kWh.
+    """
+    number = _as_float(value)
+    if number is None:
+        return None
+    number = abs(number)
+    if number > 10000:
+        number = number / 1000.0
+    return round(number, 3)
+
+
 def _detector_power_w(data: dict[str, Any]) -> float | None:
     """Return detector power in W from kW field."""
     return _kw_to_w(_first_existing(data, ("power_usage", "detector.power_usage")))
+
+
+def _house_power_kw(data: dict[str, Any]) -> float | None:
+    """Return house power in kW from available payload fields."""
+    from_kw = _first_existing(
+        data,
+        (
+            "house_power_kw",
+            "total_power_kw",
+            "power_kw",
+            "house.power_kw",
+            "meter.house_power_kw",
+            "power_usage",
+        ),
+    )
+    value_kw = _as_float(from_kw)
+    if value_kw is not None:
+        return round(value_kw, 3)
+
+    from_w = _first_existing(
+        data,
+        (
+            "house_power_w",
+            "total_power_w",
+            "power_w",
+            "house.power_w",
+            "meter.house_power_w",
+        ),
+    )
+    return _w_to_kw(from_w)
 
 
 def _grid_import_w(data: dict[str, Any]) -> float | None:
@@ -106,18 +171,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="house_power",
         translation_key="house_power",
         name="House Power",
-        native_unit_of_measurement=UnitOfPower.WATT,
-        value_fn=lambda data: _first_existing(
-            data,
-            (
-                "house_power_w",
-                "total_power_w",
-                "power_w",
-                "house.power_w",
-                "meter.house_power_w",
-            ),
-        )
-        or _detector_power_w(data),
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        value_fn=lambda data: _house_power_kw(data),
     ),
     NexblueSensorEntityDescription(
         key="grid_import_power",
@@ -146,15 +201,19 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         translation_key="energy_today",
         name="Energy Today",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _first_existing(
-            data,
-            (
-                "energy_today_kwh",
-                "today_kwh",
-                "energy.today_kwh",
-                "today_energy",
-                "daily_energy",
-            ),
+        value_fn=lambda data: _normalize_energy_kwh(
+            _first_existing(
+                data,
+                (
+                    "energy_today_kwh",
+                    "today_kwh",
+                    "energy.today_kwh",
+                    "today_energy",
+                    "daily_energy",
+                    "solar_today_energy",
+                    "day_energy",
+                ),
+            )
         ),
     ),
     NexblueSensorEntityDescription(
@@ -162,15 +221,17 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         translation_key="energy_total",
         name="Energy Total",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _first_existing(
-            data,
-            (
-                "energy_total_kwh",
-                "total_kwh",
-                "energy.total_kwh",
-                "total_energy",
-                "solar_total_energy",
-            ),
+        value_fn=lambda data: _normalize_energy_kwh(
+            _first_existing(
+                data,
+                (
+                    "energy_total_kwh",
+                    "total_kwh",
+                    "energy.total_kwh",
+                    "total_energy",
+                    "solar_total_energy",
+                ),
+            )
         ),
     ),
     NexblueSensorEntityDescription(
@@ -194,6 +255,39 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
             ("line_current_a", "current_a", "grid.current_a"),
         )
         or _average_list(_first_existing(data, ("current", "detector.current")), absolute=True),
+    ),
+    NexblueSensorEntityDescription(
+        key="line_current_l1",
+        translation_key="line_current_l1",
+        name="Line Current L1",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        value_fn=lambda data: _phase_value(
+            _first_existing(data, ("current", "detector.current")),
+            0,
+            absolute=True,
+        ),
+    ),
+    NexblueSensorEntityDescription(
+        key="line_current_l2",
+        translation_key="line_current_l2",
+        name="Line Current L2",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        value_fn=lambda data: _phase_value(
+            _first_existing(data, ("current", "detector.current")),
+            1,
+            absolute=True,
+        ),
+    ),
+    NexblueSensorEntityDescription(
+        key="line_current_l3",
+        translation_key="line_current_l3",
+        name="Line Current L3",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        value_fn=lambda data: _phase_value(
+            _first_existing(data, ("current", "detector.current")),
+            2,
+            absolute=True,
+        ),
     ),
 )
 

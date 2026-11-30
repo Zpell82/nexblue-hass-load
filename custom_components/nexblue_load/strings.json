@@ -60,6 +60,15 @@
       },
       "line_current": {
         "name": "Line Current"
+      },
+      "line_current_l1": {
+        "name": "Line Current L1"
+      },
+      "line_current_l2": {
+        "name": "Line Current L2"
+      },
+      "line_current_l3": {
+        "name": "Line Current L3"
       }
     }
   }
