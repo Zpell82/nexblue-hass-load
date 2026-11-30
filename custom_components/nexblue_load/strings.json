@@ -49,6 +49,9 @@
       "grid_export_power": {
         "name": "Grid Export Power"
       },
+      "available_power": {
+        "name": "Available Power"
+      },
       "energy_today": {
         "name": "Energy Today"
       },

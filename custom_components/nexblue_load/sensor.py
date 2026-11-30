@@ -159,6 +159,23 @@ def _grid_export_w(data: dict[str, Any]) -> float | None:
     return round(max(-power, 0.0), 2)
 
 
+def _available_power_kw(data: dict[str, Any]) -> float | None:
+    """Return available capacity in kW."""
+    value = _first_existing(
+        data,
+        (
+            "available_power",
+            "available_power_kw",
+            "detector.available_power",
+            "grid.available_power_kw",
+        ),
+    )
+    number = _as_float(value)
+    if number is None:
+        return None
+    return round(number, 3)
+
+
 @dataclass(frozen=True, kw_only=True)
 class NexblueSensorEntityDescription(SensorEntityDescription):
     """Nexblue sensor entity description."""
@@ -195,6 +212,13 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
             ("grid_export_w", "export_w", "grid.export_w", "meter.grid_export_w"),
         )
         or _grid_export_w(data),
+    ),
+    NexblueSensorEntityDescription(
+        key="available_power",
+        translation_key="available_power",
+        name="Available Power",
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        value_fn=lambda data: _available_power_kw(data),
     ),
     NexblueSensorEntityDescription(
         key="energy_today",
