@@ -27,6 +27,7 @@ Copy `custom_components/nexblue_load` into your Home Assistant config directory 
     - Or set manually, for example: `/chargers/command/<ZEN_ID>/detector_status`
   - Nexblue username/password
   - If Nexblue expects hashed password in your account flow, put that value in the password field
+5. If multiple devices are discovered, choose the correct one in the next setup step.
 
 ## Nexblue cloud token flow (Issue #115 style)
 

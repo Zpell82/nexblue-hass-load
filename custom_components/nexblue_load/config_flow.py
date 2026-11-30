@@ -36,6 +36,23 @@ class NexblueLoadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def __init__(self) -> None:
+        """Initialize config flow state."""
+        self._pending_data: dict[str, Any] | None = None
+        self._status_options: dict[str, str] = {}
+        self._pending_title: str = DEFAULT_NAME
+
+    async def _async_create_entry_from_data(
+        self,
+        title: str,
+        data: dict[str, Any],
+    ):
+        """Create config entry with stable unique ID."""
+        unique_id = f"{data[CONF_BASE_URL].rstrip('/')}{data[CONF_STATUS_PATH]}".lower()
+        await self.async_set_unique_id(unique_id)
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(title=title, data=data)
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         """Handle the initial step."""
         errors: dict[str, str] = {}
@@ -63,8 +80,21 @@ class NexblueLoadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 try:
                     await client.async_authenticate()
-                    resolved_path = await client.async_resolve_status_path()
-                    data[CONF_STATUS_PATH] = resolved_path
+                    options = await client.async_discover_status_candidates()
+                    if len(options) == 1:
+                        data[CONF_STATUS_PATH] = next(iter(options))
+                    else:
+                        self._pending_data = data
+                        self._pending_title = user_input.get(CONF_NAME, DEFAULT_NAME)
+                        self._status_options = options
+                        return self.async_show_form(
+                            step_id="select_zen",
+                            data_schema=vol.Schema(
+                                {
+                                    vol.Required(CONF_STATUS_PATH): vol.In(self._status_options)
+                                }
+                            ),
+                        )
                 except NexblueLoadInvalidAuthError:
                     errors["base"] = "invalid_auth"
                 except NexblueLoadDiscoveryError:
@@ -75,13 +105,7 @@ class NexblueLoadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors["base"] = "unknown"
 
             if not errors:
-                unique_id = (
-                    f"{data[CONF_BASE_URL].rstrip('/')}{data[CONF_STATUS_PATH]}".lower()
-                )
-                await self.async_set_unique_id(unique_id)
-                self._abort_if_unique_id_configured()
-
-                return self.async_create_entry(
+                return await self._async_create_entry_from_data(
                     title=user_input.get(CONF_NAME, DEFAULT_NAME),
                     data=data,
                 )
@@ -96,6 +120,28 @@ class NexblueLoadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(step_id="user", data_schema=data_schema, errors=errors)
+
+    async def async_step_select_zen(self, user_input: dict[str, Any] | None = None):
+        """Handle selection step when multiple ZEN candidates are detected."""
+        if self._pending_data is None or not self._status_options:
+            return self.async_abort(reason="cannot_discover_zen")
+
+        if user_input is not None:
+            selected_path = user_input[CONF_STATUS_PATH]
+            data = dict(self._pending_data)
+            data[CONF_STATUS_PATH] = selected_path
+            title = self._pending_title
+            self._pending_data = None
+            self._status_options = {}
+            self._pending_title = DEFAULT_NAME
+            return await self._async_create_entry_from_data(title=title, data=data)
+
+        return self.async_show_form(
+            step_id="select_zen",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_STATUS_PATH): vol.In(self._status_options)}
+            ),
+        )
 
     @staticmethod
     @callback

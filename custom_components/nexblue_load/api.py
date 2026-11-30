@@ -149,18 +149,29 @@ class NexblueLoadApiClient:
 
     async def async_resolve_status_path(self) -> str:
         """Resolve status path, auto-discovering device identifier when needed."""
+        candidates = await self.async_discover_status_candidates()
+        if len(candidates) == 1:
+            self._status_path = next(iter(candidates))
+            return self._status_path
+
+        self._status_path = next(iter(candidates))
+        return self._status_path
+
+    async def async_discover_status_candidates(self) -> dict[str, str]:
+        """Discover valid detector_status paths and labels."""
         placeholder = "REPLACE_WITH_ZEN_ID"
         if placeholder not in self._status_path:
-            return self._status_path
+            return {self._status_path: self._status_path}
 
         token = await self.async_authenticate()
         headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
 
-        candidate_ids: list[str] = []
+        candidate_map: dict[str, str] = {}
+
         for key in ("device_id", "charger_id", "id", "id_tag"):
             value = self._token_payload.get(key)
-            if isinstance(value, str) and value and value not in candidate_ids:
-                candidate_ids.append(value)
+            if isinstance(value, str) and value:
+                candidate_map.setdefault(value, value)
 
         try:
             async with self._session.get(
@@ -183,6 +194,15 @@ class NexblueLoadApiClient:
                     for item in items:
                         if not isinstance(item, dict):
                             continue
+
+                        label = (
+                            item.get("name")
+                            or item.get("charger_name")
+                            or item.get("alias")
+                            or item.get("serial_number")
+                            or item.get("serial")
+                        )
+
                         for key in (
                             "id",
                             "charger_id",
@@ -194,12 +214,13 @@ class NexblueLoadApiClient:
                             "sn",
                         ):
                             value = item.get(key)
-                            if isinstance(value, str) and value and value not in candidate_ids:
-                                candidate_ids.append(value)
+                            if isinstance(value, str) and value:
+                                candidate_map.setdefault(value, str(label or value))
         except ClientError:
             pass
 
-        for candidate_id in candidate_ids:
+        valid_candidates: dict[str, str] = {}
+        for candidate_id, label in candidate_map.items():
             candidate_path = f"/chargers/command/{candidate_id}/detector_status"
             candidate_headers = {
                 "Accept": "application/json",
@@ -215,14 +236,17 @@ class NexblueLoadApiClient:
                         continue
                     payload = await response.json(content_type=None)
                     if isinstance(payload, dict):
-                        self._status_path = candidate_path
-                        return self._status_path
+                        display_name = label if label != candidate_id else candidate_id
+                        valid_candidates[candidate_path] = f"{display_name} ({candidate_id})"
             except ClientError:
                 continue
 
-        raise NexblueLoadDiscoveryError(
-            "Could not auto-discover ZEN ID. Set status path manually."
-        )
+        if not valid_candidates:
+            raise NexblueLoadDiscoveryError(
+                "Could not auto-discover ZEN ID. Set status path manually."
+            )
+
+        return valid_candidates
 
     async def _async_request_status(self, auth_headers: dict[str, str]) -> dict[str, Any]:
         """Call the status endpoint and parse JSON payload."""

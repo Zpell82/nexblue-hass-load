@@ -18,6 +18,13 @@
           "password": "Nexblue password",
           "status_path": "Status path"
         }
+      },
+      "select_zen": {
+        "title": "Select Nexblue device",
+        "description": "Multiple devices were found. Select the one to use for load data.",
+        "data": {
+          "status_path": "Detected device"
+        }
       }
     }
   },
