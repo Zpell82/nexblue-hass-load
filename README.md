@@ -26,8 +26,19 @@ Copy `custom_components/nexblue_load` into your Home Assistant config directory 
     - Leave default value to auto-discover ZEN ID
     - Or set manually, for example: `/chargers/command/<ZEN_ID>/detector_status`
   - Nexblue username/password
-  - If Nexblue expects hashed password in your account flow, put that value in the password field
+  - Password should be the hashed value from Nexblue app/web login flow
 5. If multiple devices are discovered, choose the correct one in the next setup step.
+
+## How to get hashed password (required)
+
+1. Open Nexblue web portal and log in.
+2. Open browser developer tools with F12.
+3. Go to the **Network** tab.
+4. Find the request named `get_token`.
+5. Open the request payload/body and copy the `password` value.
+6. Paste that copied hashed value into the Home Assistant integration password field.
+
+If you use plain text password in Home Assistant, login may fail with `invalid_auth`.
 
 ## Nexblue cloud token flow (Issue #115 style)
 
