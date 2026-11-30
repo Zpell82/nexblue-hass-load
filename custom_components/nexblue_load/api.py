@@ -39,6 +39,28 @@ class NexblueLoadApiClient:
         """Return full status URL."""
         return f"{self._base_url}{self._status_path}"
 
+    @staticmethod
+    def _extract_token(data: dict[str, Any]) -> str | None:
+        """Extract token from common Nexblue/Cognito response formats."""
+        if isinstance(data.get("IdToken"), str):
+            return data["IdToken"]
+        if isinstance(data.get("id_token"), str):
+            return data["id_token"]
+        if isinstance(data.get("access_token"), str):
+            return data["access_token"]
+        if isinstance(data.get("token"), str):
+            return data["token"]
+
+        auth_result = data.get("AuthenticationResult")
+        if isinstance(auth_result, dict) and isinstance(auth_result.get("IdToken"), str):
+            return auth_result["IdToken"]
+
+        result = data.get("result")
+        if isinstance(result, dict) and isinstance(result.get("IdToken"), str):
+            return result["IdToken"]
+
+        return None
+
     async def _async_get_id_token(self, force_refresh: bool = False) -> str | None:
         """Return token from account credentials when configured."""
         if not self._username or not self._password:
@@ -62,12 +84,7 @@ class NexblueLoadApiClient:
                 if not isinstance(data, dict):
                     raise ValueError("Unexpected token response format")
 
-                token = (
-                    data.get("IdToken")
-                    or data.get("id_token")
-                    or data.get("access_token")
-                    or data.get("token")
-                )
+                token = self._extract_token(data)
                 if not token or not isinstance(token, str):
                     raise ValueError("Token missing in login response")
 
@@ -102,6 +119,7 @@ class NexblueLoadApiClient:
             # If cloud token expired, refresh token once and retry.
             if getattr(err, "status", None) == 401 and self._username and self._password:
                 LOGGER.debug("Received 401; refreshing Nexblue token and retrying once")
+                self._id_token = None
                 refreshed_token = await self._async_get_id_token(force_refresh=True)
                 retry_headers = {"Accept": "application/json"}
                 if refreshed_token:
