@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any
 
@@ -81,33 +82,48 @@ class NexblueLoadApiClient:
         if self._id_token and not force_refresh:
             return self._id_token
 
-        payload = {"username": self._username, "password": self._password}
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
 
-        try:
-            async with self._session.post(
-                self._token_url,
-                headers=headers,
-                json=payload,
-                timeout=15,
-            ) as response:
-                response.raise_for_status()
-                data = await response.json(content_type=None)
-                if not isinstance(data, dict):
-                    raise ValueError("Unexpected token response format")
+        password_candidates: list[str] = [self._password]
+        sha256_password = hashlib.sha256(self._password.encode("utf-8")).hexdigest()
+        if sha256_password != self._password:
+            password_candidates.append(sha256_password)
 
-                token = self._extract_token(data)
-                if not token or not isinstance(token, str):
-                    raise ValueError("Token missing in login response")
+        last_auth_error: Exception | None = None
 
-                self._id_token = token
-                return token
-        except ClientResponseError as err:
-            if err.status in (400, 401, 403):
-                raise NexblueLoadInvalidAuthError("Invalid Nexblue credentials") from err
-            raise NexblueLoadCannotConnectError(f"Token request failed: {err}") from err
-        except ClientError as err:
-            raise NexblueLoadCannotConnectError(f"Token request failed: {err}") from err
+        for password_candidate in password_candidates:
+            payload = {"username": self._username, "password": password_candidate}
+
+            try:
+                async with self._session.post(
+                    self._token_url,
+                    headers=headers,
+                    json=payload,
+                    timeout=15,
+                ) as response:
+                    response.raise_for_status()
+                    data = await response.json(content_type=None)
+                    if not isinstance(data, dict):
+                        raise ValueError("Unexpected token response format")
+
+                    token = self._extract_token(data)
+                    if not token or not isinstance(token, str):
+                        raise ValueError("Token missing in login response")
+
+                    self._id_token = token
+                    return token
+            except ClientResponseError as err:
+                if err.status in (400, 401, 403):
+                    last_auth_error = err
+                    continue
+                raise NexblueLoadCannotConnectError(f"Token request failed: {err}") from err
+            except ClientError as err:
+                raise NexblueLoadCannotConnectError(f"Token request failed: {err}") from err
+
+        if last_auth_error is not None:
+            raise NexblueLoadInvalidAuthError("Invalid Nexblue credentials") from last_auth_error
+
+        raise NexblueLoadInvalidAuthError("Invalid Nexblue credentials")
 
     async def _async_request_status(self, auth_headers: dict[str, str]) -> dict[str, Any]:
         """Call the status endpoint and parse JSON payload."""
