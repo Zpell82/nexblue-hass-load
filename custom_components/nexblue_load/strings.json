@@ -13,7 +13,6 @@
         "data": {
           "name": "Name",
           "base_url": "Base URL",
-          "api_key": "API key",
           "username": "Nexblue username",
           "password": "Nexblue password",
           "status_path": "Status path"

@@ -8,7 +8,6 @@ from homeassistant.core import HomeAssistant
 
 from .api import NexblueLoadApiClient
 from .const import (
-    CONF_API_KEY,
     CONF_BASE_URL,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL,
@@ -26,7 +25,6 @@ PLATFORMS: list[Platform] = [Platform.SENSOR]
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Nexblue Load from a config entry."""
     base_url: str = entry.data[CONF_BASE_URL]
-    api_key: str | None = entry.data.get(CONF_API_KEY)
     username: str | None = entry.data.get(CONF_USERNAME)
     password: str | None = entry.data.get(CONF_PASSWORD)
     status_path: str = entry.data.get(CONF_STATUS_PATH, DEFAULT_STATUS_PATH)
@@ -35,7 +33,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     api = NexblueLoadApiClient(
         hass=hass,
         base_url=base_url,
-        api_key=api_key,
         username=username,
         password=password,
         status_path=status_path,

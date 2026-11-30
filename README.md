@@ -7,7 +7,7 @@ Basmall for a Home Assistant custom integration that reads data from a Nexblue l
 - Config flow in Home Assistant UI
 - Polling from your load balancer API
 - Sensors for house power, grid import/export and energy
-- Easy-to-edit API endpoint and key mappings
+- Easy-to-edit API endpoint mappings
 
 ## Folder placement
 
@@ -23,7 +23,7 @@ Copy `custom_components/nexblue_load` into your Home Assistant config directory 
 4. Enter:
   - Base URL, for example: `https://api.nexblue.com`
   - Status path, for example: `/chargers/command/<ZEN_ID>/detector_status`
-  - Either API key or Nexblue username/password
+  - Nexblue username/password
   - If Nexblue expects hashed password in your account flow, put that value in the password field
 
 ## Nexblue cloud token flow (Issue #115 style)

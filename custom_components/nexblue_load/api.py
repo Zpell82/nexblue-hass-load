@@ -33,7 +33,6 @@ class NexblueLoadApiClient:
         self,
         hass: HomeAssistant,
         base_url: str,
-        api_key: str | None,
         username: str | None,
         password: str | None,
         status_path: str,
@@ -41,7 +40,6 @@ class NexblueLoadApiClient:
         self._session = async_get_clientsession(hass)
         self._base_url = base_url.rstrip("/")
         self._status_path = status_path if status_path.startswith("/") else f"/{status_path}"
-        self._api_key = api_key or None
         self._username = username or None
         self._password = password or None
         self._id_token: str | None = None
@@ -131,6 +129,13 @@ class NexblueLoadApiClient:
 
         raise NexblueLoadInvalidAuthError("Invalid Nexblue credentials")
 
+    async def async_authenticate(self) -> str:
+        """Validate username/password and return an ID token."""
+        token = await self._async_get_id_token(force_refresh=True)
+        if not token:
+            raise NexblueLoadInvalidAuthError("Invalid Nexblue credentials")
+        return token
+
     async def _async_request_status(self, auth_headers: dict[str, str]) -> dict[str, Any]:
         """Call the status endpoint and parse JSON payload."""
         async with self._session.get(self.status_url, headers=auth_headers, timeout=15) as response:
@@ -144,12 +149,9 @@ class NexblueLoadApiClient:
         """Fetch latest status payload."""
         headers: dict[str, str] = {"Accept": "application/json"}
         id_token = await self._async_get_id_token()
-        if id_token:
-            headers["Authorization"] = f"Bearer {id_token}"
-        elif self._api_key:
-            # Keep both common auth styles to support different APIs.
-            headers["Authorization"] = f"Bearer {self._api_key}"
-            headers["X-API-Key"] = self._api_key
+        if not id_token:
+            raise NexblueLoadInvalidAuthError("Invalid Nexblue credentials")
+        headers["Authorization"] = f"Bearer {id_token}"
 
         try:
             return await self._async_request_status(headers)
