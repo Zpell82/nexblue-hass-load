@@ -133,6 +133,31 @@ def _energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
     return round(total, 3)
 
 
+def _solar_energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
+    """Calculate today's solar stage energy from detector day log payload."""
+    day_log = _first_existing(data, ("day_static_log",))
+    if not isinstance(day_log, dict):
+        return None
+    rows = day_log.get("result")
+    if not isinstance(rows, list):
+        return None
+
+    total = 0.0
+    found = False
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        value = _as_float(row.get("stage_solar_energy"))
+        if value is None:
+            continue
+        total += max(value, 0.0)
+        found = True
+
+    if not found:
+        return None
+    return round(total, 3)
+
+
 def _detector_power_w(data: dict[str, Any]) -> float | None:
     """Return detector power in W from kW field."""
     return _kw_to_w(_first_existing(data, ("power_usage", "detector.power_usage")))
@@ -201,6 +226,23 @@ def _available_power_kw(data: dict[str, Any]) -> float | None:
     return round(number, 3)
 
 
+def _solar_available_power_kw(data: dict[str, Any]) -> float | None:
+    """Return available solar capacity in kW."""
+    value = _first_existing(
+        data,
+        (
+            "solar_available_power",
+            "solar_available_power_kw",
+            "detector.solar_available_power",
+            "solar.available_power_kw",
+        ),
+    )
+    number = _as_float(value)
+    if number is None:
+        return None
+    return round(number, 3)
+
+
 @dataclass(frozen=True, kw_only=True)
 class NexblueSensorEntityDescription(SensorEntityDescription):
     """Nexblue sensor entity description."""
@@ -246,6 +288,13 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         value_fn=lambda data: _available_power_kw(data),
     ),
     NexblueSensorEntityDescription(
+        key="solar_available_power",
+        translation_key="solar_available_power",
+        name="Solar Available Power",
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        value_fn=lambda data: _solar_available_power_kw(data),
+    ),
+    NexblueSensorEntityDescription(
         key="energy_today",
         translation_key="energy_today",
         name="Energy Today",
@@ -267,6 +316,23 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         ),
     ),
     NexblueSensorEntityDescription(
+        key="solar_energy_today",
+        translation_key="solar_energy_today",
+        name="Solar Energy Today",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        value_fn=lambda data: _solar_energy_today_from_day_static_log(data)
+        or _normalize_energy_kwh(
+            _first_existing(
+                data,
+                (
+                    "solar_today_energy",
+                    "solar_energy_today",
+                    "energy.solar_today_kwh",
+                ),
+            )
+        ),
+    ),
+    NexblueSensorEntityDescription(
         key="energy_total",
         translation_key="energy_total",
         name="Energy Total",
@@ -280,6 +346,22 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
                     "energy.total_kwh",
                     "total_energy",
                     "solar_total_energy",
+                ),
+            )
+        ),
+    ),
+    NexblueSensorEntityDescription(
+        key="solar_energy_total",
+        translation_key="solar_energy_total",
+        name="Solar Energy Total",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        value_fn=lambda data: _normalize_energy_kwh(
+            _first_existing(
+                data,
+                (
+                    "solar_total_energy",
+                    "solar_energy_total",
+                    "energy.solar_total_kwh",
                 ),
             )
         ),
@@ -335,6 +417,49 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _phase_value(
             _first_existing(data, ("current", "detector.current")),
+            2,
+            absolute=True,
+        ),
+    ),
+    NexblueSensorEntityDescription(
+        key="solar_current",
+        translation_key="solar_current",
+        name="Solar Current",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        value_fn=lambda data: _average_list(
+            _first_existing(data, ("solar_current", "detector.solar_current")),
+            absolute=True,
+        ),
+    ),
+    NexblueSensorEntityDescription(
+        key="solar_current_l1",
+        translation_key="solar_current_l1",
+        name="Solar Current L1",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        value_fn=lambda data: _phase_value(
+            _first_existing(data, ("solar_current", "detector.solar_current")),
+            0,
+            absolute=True,
+        ),
+    ),
+    NexblueSensorEntityDescription(
+        key="solar_current_l2",
+        translation_key="solar_current_l2",
+        name="Solar Current L2",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        value_fn=lambda data: _phase_value(
+            _first_existing(data, ("solar_current", "detector.solar_current")),
+            1,
+            absolute=True,
+        ),
+    ),
+    NexblueSensorEntityDescription(
+        key="solar_current_l3",
+        translation_key="solar_current_l3",
+        name="Solar Current L3",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        value_fn=lambda data: _phase_value(
+            _first_existing(data, ("solar_current", "detector.solar_current")),
             2,
             absolute=True,
         ),

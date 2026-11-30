@@ -52,11 +52,20 @@
       "available_power": {
         "name": "Available Power"
       },
+      "solar_available_power": {
+        "name": "Solar Available Power"
+      },
       "energy_today": {
         "name": "Energy Today"
       },
+      "solar_energy_today": {
+        "name": "Solar Energy Today"
+      },
       "energy_total": {
         "name": "Energy Total"
+      },
+      "solar_energy_total": {
+        "name": "Solar Energy Total"
       },
       "line_voltage": {
         "name": "Line Voltage"
@@ -72,6 +81,18 @@
       },
       "line_current_l3": {
         "name": "Line Current L3"
+      },
+      "solar_current": {
+        "name": "Solar Current"
+      },
+      "solar_current_l1": {
+        "name": "Solar Current L1"
+      },
+      "solar_current_l2": {
+        "name": "Solar Current L2"
+      },
+      "solar_current_l3": {
+        "name": "Solar Current L3"
       }
     }
   }
