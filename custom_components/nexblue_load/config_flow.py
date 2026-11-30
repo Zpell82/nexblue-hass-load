@@ -13,6 +13,7 @@ from homeassistant.core import callback
 from .api import (
     NexblueLoadApiClient,
     NexblueLoadCannotConnectError,
+    NexblueLoadDiscoveryError,
     NexblueLoadInvalidAuthError,
 )
 
@@ -62,8 +63,12 @@ class NexblueLoadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 try:
                     await client.async_authenticate()
+                    resolved_path = await client.async_resolve_status_path()
+                    data[CONF_STATUS_PATH] = resolved_path
                 except NexblueLoadInvalidAuthError:
                     errors["base"] = "invalid_auth"
+                except NexblueLoadDiscoveryError:
+                    errors["base"] = "cannot_discover_zen"
                 except NexblueLoadCannotConnectError:
                     errors["base"] = "cannot_connect"
                 except Exception:

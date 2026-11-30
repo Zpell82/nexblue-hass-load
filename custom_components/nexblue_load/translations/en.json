@@ -4,7 +4,8 @@
     "error": {
       "cannot_connect": "Failed to connect",
       "invalid_auth": "Invalid authentication",
-      "auth_incomplete": "Fill in both username and password"
+      "auth_incomplete": "Fill in both username and password",
+      "cannot_discover_zen": "Could not auto-discover ZEN ID. Enter status path manually."
     },
     "step": {
       "user": {

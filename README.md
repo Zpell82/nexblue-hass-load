@@ -22,7 +22,9 @@ Copy `custom_components/nexblue_load` into your Home Assistant config directory 
 3. Search for **Nexblue Load**.
 4. Enter:
   - Base URL, for example: `https://api.nexblue.com`
-  - Status path, for example: `/chargers/command/<ZEN_ID>/detector_status`
+  - Status path:
+    - Leave default value to auto-discover ZEN ID
+    - Or set manually, for example: `/chargers/command/<ZEN_ID>/detector_status`
   - Nexblue username/password
   - If Nexblue expects hashed password in your account flow, put that value in the password field
 
@@ -31,7 +33,7 @@ Copy `custom_components/nexblue_load` into your Home Assistant config directory 
 If you use Nexblue cloud auth, set:
 
 - Base URL: `https://api.nexblue.com`
-- Status path: `/chargers/command/<ZEN_ID>/detector_status`
+- Status path: keep default for auto-discovery, or set `/chargers/command/<ZEN_ID>/detector_status`
 - Nexblue username/password in config flow
 
 The integration will then:

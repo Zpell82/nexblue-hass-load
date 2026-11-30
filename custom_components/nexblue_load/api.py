@@ -26,6 +26,10 @@ class NexblueLoadCannotConnectError(NexblueLoadApiError):
     """Raised when API cannot be reached."""
 
 
+class NexblueLoadDiscoveryError(NexblueLoadApiError):
+    """Raised when automatic device discovery fails."""
+
+
 class NexblueLoadApiClient:
     """Simple client for reading load balancer status."""
 
@@ -43,6 +47,7 @@ class NexblueLoadApiClient:
         self._username = username or None
         self._password = password or None
         self._id_token: str | None = None
+        self._token_payload: dict[str, Any] = {}
         self._token_url = "https://api.nexblue.com/accounts/get_token"
 
     @property
@@ -115,6 +120,7 @@ class NexblueLoadApiClient:
                         raise ValueError("Token missing in login response")
 
                     self._id_token = token
+                    self._token_payload = data
                     return token
             except ClientResponseError as err:
                 if err.status in (400, 401, 403):
@@ -135,6 +141,88 @@ class NexblueLoadApiClient:
         if not token:
             raise NexblueLoadInvalidAuthError("Invalid Nexblue credentials")
         return token
+
+    @property
+    def status_path(self) -> str:
+        """Return configured status path."""
+        return self._status_path
+
+    async def async_resolve_status_path(self) -> str:
+        """Resolve status path, auto-discovering device identifier when needed."""
+        placeholder = "REPLACE_WITH_ZEN_ID"
+        if placeholder not in self._status_path:
+            return self._status_path
+
+        token = await self.async_authenticate()
+        headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+
+        candidate_ids: list[str] = []
+        for key in ("device_id", "charger_id", "id", "id_tag"):
+            value = self._token_payload.get(key)
+            if isinstance(value, str) and value and value not in candidate_ids:
+                candidate_ids.append(value)
+
+        try:
+            async with self._session.get(
+                f"{self._base_url}/chargers/list",
+                headers=headers,
+                timeout=15,
+            ) as response:
+                if response.status < 400:
+                    payload = await response.json(content_type=None)
+                    items: list[Any] = []
+                    if isinstance(payload, list):
+                        items = payload
+                    elif isinstance(payload, dict):
+                        for key in ("items", "data", "chargers", "result"):
+                            value = payload.get(key)
+                            if isinstance(value, list):
+                                items = value
+                                break
+
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        for key in (
+                            "id",
+                            "charger_id",
+                            "chargerId",
+                            "device_id",
+                            "deviceId",
+                            "serial_number",
+                            "serial",
+                            "sn",
+                        ):
+                            value = item.get(key)
+                            if isinstance(value, str) and value and value not in candidate_ids:
+                                candidate_ids.append(value)
+        except ClientError:
+            pass
+
+        for candidate_id in candidate_ids:
+            candidate_path = f"/chargers/command/{candidate_id}/detector_status"
+            candidate_headers = {
+                "Accept": "application/json",
+                "Authorization": f"Bearer {token}",
+            }
+            try:
+                async with self._session.get(
+                    f"{self._base_url}{candidate_path}",
+                    headers=candidate_headers,
+                    timeout=15,
+                ) as response:
+                    if response.status >= 400:
+                        continue
+                    payload = await response.json(content_type=None)
+                    if isinstance(payload, dict):
+                        self._status_path = candidate_path
+                        return self._status_path
+            except ClientError:
+                continue
+
+        raise NexblueLoadDiscoveryError(
+            "Could not auto-discover ZEN ID. Set status path manually."
+        )
 
     async def _async_request_status(self, auth_headers: dict[str, str]) -> dict[str, Any]:
         """Call the status endpoint and parse JSON payload."""
