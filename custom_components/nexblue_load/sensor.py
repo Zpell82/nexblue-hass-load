@@ -6,7 +6,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     UnitOfElectricCurrent,
@@ -264,6 +269,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="house_power",
         translation_key="house_power",
         name="House Power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         value_fn=lambda data: _house_power_kw(data),
     ),
@@ -271,6 +278,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="grid_import_power",
         translation_key="grid_import_power",
         name="Grid Import Power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfPower.WATT,
         value_fn=lambda data: _first_existing(
             data,
@@ -282,6 +291,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="grid_export_power",
         translation_key="grid_export_power",
         name="Grid Export Power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfPower.WATT,
         value_fn=lambda data: _first_existing(
             data,
@@ -293,6 +304,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="available_power",
         translation_key="available_power",
         name="Available Power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         value_fn=lambda data: _available_power_kw(data),
     ),
@@ -300,6 +313,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="solar_available_power",
         translation_key="solar_available_power",
         name="Solar Available Power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         value_fn=lambda data: _solar_available_power_kw(data),
     ),
@@ -307,6 +322,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="energy_today",
         translation_key="energy_today",
         name="Energy Today",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _energy_today_from_day_static_log(data)
         or _normalize_energy_kwh(
@@ -328,6 +345,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="solar_energy_today",
         translation_key="solar_energy_today",
         name="Solar Energy Today",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _solar_energy_today_from_day_static_log(data)
         or _normalize_energy_kwh(
@@ -345,6 +364,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="energy_total",
         translation_key="energy_total",
         name="Energy Total",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _normalize_energy_kwh(
             _first_existing(
@@ -363,6 +384,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="solar_energy_total",
         translation_key="solar_energy_total",
         name="Solar Energy Total",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _normalize_energy_kwh(
             _first_existing(
@@ -381,6 +404,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="line_voltage",
         translation_key="line_voltage",
         name="Line Voltage",
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         value_fn=lambda data: _first_existing(
             data,
@@ -392,6 +417,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="line_current",
         translation_key="line_current",
         name="Line Current",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _first_existing(
             data,
@@ -403,6 +430,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="line_current_l1",
         translation_key="line_current_l1",
         name="Line Current L1",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _phase_value(
             _first_existing(data, ("current", "detector.current")),
@@ -414,6 +443,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="line_current_l2",
         translation_key="line_current_l2",
         name="Line Current L2",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _phase_value(
             _first_existing(data, ("current", "detector.current")),
@@ -425,6 +456,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="line_current_l3",
         translation_key="line_current_l3",
         name="Line Current L3",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _phase_value(
             _first_existing(data, ("current", "detector.current")),
@@ -436,6 +469,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="solar_current",
         translation_key="solar_current",
         name="Solar Current",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _average_list(
             _first_existing(data, ("solar_current", "detector.solar_current")),
@@ -446,6 +481,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="solar_current_l1",
         translation_key="solar_current_l1",
         name="Solar Current L1",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _phase_value(
             _first_existing(data, ("solar_current", "detector.solar_current")),
@@ -457,6 +494,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="solar_current_l2",
         translation_key="solar_current_l2",
         name="Solar Current L2",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _phase_value(
             _first_existing(data, ("solar_current", "detector.solar_current")),
@@ -468,6 +507,8 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         key="solar_current_l3",
         translation_key="solar_current_l3",
         name="Solar Current L3",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         value_fn=lambda data: _phase_value(
             _first_existing(data, ("solar_current", "detector.solar_current")),
