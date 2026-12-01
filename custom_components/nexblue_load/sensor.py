@@ -311,21 +311,6 @@ def _solar_available_power_kw(data: dict[str, Any]) -> float | None:
     return round(number, 3)
 
 
-ENERGY_TODAY_KEYS: tuple[str, ...] = (
-    "energy_today_kwh",
-    "today_kwh",
-    "energy.today_kwh",
-    "today_energy",
-    "daily_energy",
-    "day_energy",
-)
-
-SOLAR_ENERGY_TODAY_KEYS: tuple[str, ...] = (
-    "solar_today_energy",
-    "solar_energy_today",
-    "energy.solar_today_kwh",
-)
-
 ENERGY_TOTAL_LOG_KEYS: tuple[str, ...] = (
     "total_energy",
     "energy_total",
@@ -338,14 +323,6 @@ SOLAR_ENERGY_TOTAL_LOG_KEYS: tuple[str, ...] = (
     "pv_total_energy",
     "solar_energy_total",
 )
-
-
-def _normalized_energy_from_candidates(
-    data: dict[str, Any],
-    candidates: tuple[str, ...],
-) -> float | None:
-    """Return normalized kWh using first matching candidate key."""
-    return _normalize_energy_kwh(_first_existing(data, candidates))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -416,8 +393,7 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _energy_today_from_day_static_log(data)
-        or _normalized_energy_from_candidates(data, ENERGY_TODAY_KEYS),
+        value_fn=lambda data: _energy_today_from_day_static_log(data),
     ),
     NexblueSensorEntityDescription(
         key="solar_energy_today",
@@ -426,8 +402,7 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _solar_energy_today_from_day_static_log(data)
-        or _normalized_energy_from_candidates(data, SOLAR_ENERGY_TODAY_KEYS),
+        value_fn=lambda data: _solar_energy_today_from_day_static_log(data),
     ),
     NexblueSensorEntityDescription(
         key="energy_total",

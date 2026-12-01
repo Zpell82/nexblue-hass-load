@@ -1,6 +1,6 @@
 {
   "name": "Nexblue Load",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "render_readme": true,
   "domains": [
     "nexblue_load"
