@@ -23,7 +23,6 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
@@ -164,16 +163,13 @@ def _latest_day_log_value(data: dict[str, Any], metric: str) -> float | None:
     return _normalize_energy_kwh(fallback_value)
 
 
-def _latest_day_log_value_from_candidates(
-    data: dict[str, Any],
-    metrics: tuple[str, ...],
-) -> float | None:
-    """Return latest timestamped value from day log using metric candidates."""
-    day_log = _first_existing(data, ("day_static_log",))
-    if not isinstance(day_log, dict):
+def _latest_month_log_value(data: dict[str, Any], metric: str) -> float | None:
+    """Return latest timestamped metric from detector monthly log payload."""
+    month_log = _first_existing(data, ("monthly_static_log",))
+    if not isinstance(month_log, dict):
         return None
 
-    rows = day_log.get("result")
+    rows = month_log.get("result")
     if not isinstance(rows, list):
         return None
 
@@ -188,12 +184,7 @@ def _latest_day_log_value_from_candidates(
         if ts is None:
             continue
 
-        value: float | None = None
-        for metric in metrics:
-            value = _as_float(row.get(metric))
-            if value is not None:
-                break
-
+        value = _as_float(row.get(metric))
         if value is None:
             continue
 
@@ -209,10 +200,9 @@ def _latest_day_log_value_from_candidates(
     for row in rows:
         if not isinstance(row, dict):
             continue
-        for metric in metrics:
-            value = _as_float(row.get(metric))
-            if value is not None:
-                fallback_value = value
+        value = _as_float(row.get(metric))
+        if value is not None:
+            fallback_value = value
 
     return _normalize_energy_kwh(fallback_value)
 
@@ -224,6 +214,16 @@ def _energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
 def _solar_energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
     """Calculate today's solar stage energy from detector day log payload."""
     return _latest_day_log_value(data, "stage_solar_energy")
+
+
+def _energy_month_from_month_static_log(data: dict[str, Any]) -> float | None:
+    """Calculate month-to-date energy from detector monthly log payload."""
+    return _latest_month_log_value(data, "energy")
+
+
+def _solar_energy_month_from_month_static_log(data: dict[str, Any]) -> float | None:
+    """Calculate month-to-date solar energy from detector monthly log payload."""
+    return _latest_month_log_value(data, "stage_solar_energy")
 
 
 def _detector_power_w(data: dict[str, Any]) -> float | None:
@@ -311,20 +311,6 @@ def _solar_available_power_kw(data: dict[str, Any]) -> float | None:
     return round(number, 3)
 
 
-ENERGY_TOTAL_LOG_KEYS: tuple[str, ...] = (
-    "total_energy",
-    "energy_total",
-    "lifetime_energy",
-)
-
-SOLAR_ENERGY_TOTAL_LOG_KEYS: tuple[str, ...] = (
-    "stage_solar_total_energy",
-    "solar_total_energy",
-    "pv_total_energy",
-    "solar_energy_total",
-)
-
-
 @dataclass(frozen=True, kw_only=True)
 class NexblueSensorEntityDescription(SensorEntityDescription):
     """Nexblue sensor entity description."""
@@ -405,22 +391,22 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         value_fn=lambda data: _solar_energy_today_from_day_static_log(data),
     ),
     NexblueSensorEntityDescription(
-        key="energy_total",
-        translation_key="energy_total",
-        name="Energy Total",
+        key="energy_month",
+        translation_key="energy_month",
+        name="Energy Month",
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _latest_day_log_value_from_candidates(data, ENERGY_TOTAL_LOG_KEYS),
+        value_fn=lambda data: _energy_month_from_month_static_log(data),
     ),
     NexblueSensorEntityDescription(
-        key="solar_energy_total",
-        translation_key="solar_energy_total",
-        name="Solar Energy Total",
+        key="solar_energy_month",
+        translation_key="solar_energy_month",
+        name="Solar Energy Month",
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _latest_day_log_value_from_candidates(data, SOLAR_ENERGY_TOTAL_LOG_KEYS),
+        value_fn=lambda data: _solar_energy_month_from_month_static_log(data),
     ),
     NexblueSensorEntityDescription(
         key="line_voltage",
@@ -561,14 +547,13 @@ async def async_setup_entry(
 class NexblueLoadSensor(
     CoordinatorEntity[NexblueLoadDataUpdateCoordinator],
     SensorEntity,
-    RestoreEntity,
 ):
     """Representation of a Nexblue Load sensor."""
 
     entity_description: NexblueSensorEntityDescription
     _attr_has_entity_name = True
-    _LIFETIME_KEYS = {"energy_total", "solar_energy_total"}
     _TODAY_KEYS = {"energy_today", "solar_energy_today"}
+    _MONTH_KEYS = {"energy_month", "solar_energy_month"}
 
     def __init__(
         self,
@@ -585,46 +570,19 @@ class NexblueLoadSensor(
             manufacturer="Nexblue",
             model="Load Balancer",
         )
-        self._lifetime_max_seen: float | None = None
-
-    async def async_added_to_hass(self) -> None:
-        """Restore last known state to keep lifetime counters monotonic after restart."""
-        await super().async_added_to_hass()
-
-        if self.entity_description.key not in self._LIFETIME_KEYS:
-            return
-
-        last_state = await self.async_get_last_state()
-        if last_state is None:
-            return
-
-        restored_value = _as_float(last_state.state)
-        if restored_value is not None:
-            self._lifetime_max_seen = round(restored_value, 3)
 
     @property
     def native_value(self) -> Any:
         """Return the state from latest API data."""
         data = self.coordinator.data or {}
-        value = self.entity_description.value_fn(data)
-
-        # Some devices occasionally report lower lifetime totals; clamp to the
-        # highest observed value to preserve total_increasing semantics.
-        if self.entity_description.key in self._LIFETIME_KEYS:
-            numeric_value = _as_float(value)
-            if numeric_value is None:
-                return value
-
-            if self._lifetime_max_seen is None or numeric_value > self._lifetime_max_seen:
-                self._lifetime_max_seen = numeric_value
-
-            return round(self._lifetime_max_seen, 3)
-
-        return value
+        return self.entity_description.value_fn(data)
 
     @property
     def last_reset(self) -> datetime | None:
-        """Return local midnight reset point for daily total sensors."""
+        """Return local reset point for daily and monthly total sensors."""
         if self.entity_description.key in self._TODAY_KEYS:
             return dt_util.start_of_local_day()
+        if self.entity_description.key in self._MONTH_KEYS:
+            today_start = dt_util.start_of_local_day()
+            return today_start.replace(day=1)
         return None

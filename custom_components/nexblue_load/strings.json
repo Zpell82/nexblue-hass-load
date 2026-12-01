@@ -61,6 +61,12 @@
       "solar_energy_today": {
         "name": "Solar Energy Today"
       },
+      "energy_month": {
+        "name": "Energy Month"
+      },
+      "solar_energy_month": {
+        "name": "Solar Energy Month"
+      },
       "energy_total": {
         "name": "Energy Total"
       },

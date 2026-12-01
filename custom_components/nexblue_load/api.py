@@ -98,6 +98,31 @@ class NexblueLoadApiClient:
                 return data
             return None
 
+    async def _async_get_monthly_static_log(
+        self,
+        detector_id: str,
+        auth_headers: dict[str, str],
+    ) -> dict[str, Any] | None:
+        """Fetch monthly detector energy log for month-level counters."""
+        now_local = dt_util.now()
+        payload = {
+            "year": now_local.year,
+            "month": now_local.month,
+        }
+        monthly_log_url = f"{self._base_url}/detector/{detector_id}/get_monthly_static_log"
+
+        async with self._session.post(
+            monthly_log_url,
+            headers=auth_headers,
+            json=payload,
+            timeout=15,
+        ) as response:
+            response.raise_for_status()
+            data = await response.json(content_type=None)
+            if isinstance(data, dict):
+                return data
+            return None
+
     @staticmethod
     def _extract_token(data: dict[str, Any]) -> str | None:
         """Extract token from common Nexblue/Cognito response formats."""
@@ -358,6 +383,13 @@ class NexblueLoadApiClient:
                 except Exception as err:  # noqa: BLE001
                     LOGGER.debug("Could not fetch day static log: %s", err)
 
+                try:
+                    monthly_log = await self._async_get_monthly_static_log(detector_id, headers)
+                    if monthly_log is not None:
+                        status_data["monthly_static_log"] = monthly_log
+                except Exception as err:  # noqa: BLE001
+                    LOGGER.debug("Could not fetch monthly static log: %s", err)
+
             return status_data
         except ClientResponseError as err:
             # If cloud token expired, refresh token once and retry.
@@ -377,6 +409,16 @@ class NexblueLoadApiClient:
                             status_data["day_static_log"] = day_log
                     except Exception as err:  # noqa: BLE001
                         LOGGER.debug("Could not fetch day static log after retry: %s", err)
+
+                    try:
+                        monthly_log = await self._async_get_monthly_static_log(
+                            detector_id,
+                            retry_headers,
+                        )
+                        if monthly_log is not None:
+                            status_data["monthly_static_log"] = monthly_log
+                    except Exception as err:  # noqa: BLE001
+                        LOGGER.debug("Could not fetch monthly static log after retry: %s", err)
                 return status_data
 
             if err.status in (401, 403):
