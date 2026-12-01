@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -22,7 +23,9 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import NexblueLoadDataUpdateCoordinator
@@ -323,7 +326,7 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         translation_key="energy_today",
         name="Energy Today",
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _energy_today_from_day_static_log(data)
         or _normalize_energy_kwh(
@@ -346,7 +349,7 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         translation_key="solar_energy_today",
         name="Solar Energy Today",
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _solar_energy_today_from_day_static_log(data)
         or _normalize_energy_kwh(
@@ -536,11 +539,17 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class NexblueLoadSensor(CoordinatorEntity[NexblueLoadDataUpdateCoordinator], SensorEntity):
+class NexblueLoadSensor(
+    CoordinatorEntity[NexblueLoadDataUpdateCoordinator],
+    SensorEntity,
+    RestoreEntity,
+):
     """Representation of a Nexblue Load sensor."""
 
     entity_description: NexblueSensorEntityDescription
     _attr_has_entity_name = True
+    _LIFETIME_KEYS = {"energy_total", "solar_energy_total"}
+    _TODAY_KEYS = {"energy_today", "solar_energy_today"}
 
     def __init__(
         self,
@@ -557,9 +566,46 @@ class NexblueLoadSensor(CoordinatorEntity[NexblueLoadDataUpdateCoordinator], Sen
             manufacturer="Nexblue",
             model="Load Balancer",
         )
+        self._lifetime_max_seen: float | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Restore last known state to keep lifetime counters monotonic after restart."""
+        await super().async_added_to_hass()
+
+        if self.entity_description.key not in self._LIFETIME_KEYS:
+            return
+
+        last_state = await self.async_get_last_state()
+        if last_state is None:
+            return
+
+        restored_value = _as_float(last_state.state)
+        if restored_value is not None:
+            self._lifetime_max_seen = round(restored_value, 3)
 
     @property
     def native_value(self) -> Any:
         """Return the state from latest API data."""
         data = self.coordinator.data or {}
-        return self.entity_description.value_fn(data)
+        value = self.entity_description.value_fn(data)
+
+        # Some devices occasionally report lower lifetime totals; clamp to the
+        # highest observed value to preserve total_increasing semantics.
+        if self.entity_description.key in self._LIFETIME_KEYS:
+            numeric_value = _as_float(value)
+            if numeric_value is None:
+                return value
+
+            if self._lifetime_max_seen is None or numeric_value > self._lifetime_max_seen:
+                self._lifetime_max_seen = numeric_value
+
+            return round(self._lifetime_max_seen, 3)
+
+        return value
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Return local midnight reset point for daily total sensors."""
+        if self.entity_description.key in self._TODAY_KEYS:
+            return dt_util.start_of_local_day()
+        return None
