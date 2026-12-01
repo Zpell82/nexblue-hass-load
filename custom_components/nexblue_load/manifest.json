@@ -6,10 +6,10 @@
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/svemonix/Nexblue-Zen-HASS",
+  "documentation": "https://github.com/Zpell82/nexblue-hass-load",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/svemonix/Nexblue-Zen-HASS/issues",
+  "issue_tracker": "https://github.com/Zpell82/nexblue-hass-load/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.1.1"
 }

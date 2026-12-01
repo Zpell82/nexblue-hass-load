@@ -164,11 +164,62 @@ def _latest_day_log_value(data: dict[str, Any], metric: str) -> float | None:
     return _normalize_energy_kwh(fallback_value)
 
 
+def _latest_day_log_value_from_candidates(
+    data: dict[str, Any],
+    metrics: tuple[str, ...],
+) -> float | None:
+    """Return latest timestamped value from day log using metric candidates."""
+    day_log = _first_existing(data, ("day_static_log",))
+    if not isinstance(day_log, dict):
+        return None
+
+    rows = day_log.get("result")
+    if not isinstance(rows, list):
+        return None
+
+    latest_timestamp: int | float | None = None
+    latest_value: float | None = None
+
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+
+        ts = _as_float(row.get("timestamp"))
+        if ts is None:
+            continue
+
+        value: float | None = None
+        for metric in metrics:
+            value = _as_float(row.get(metric))
+            if value is not None:
+                break
+
+        if value is None:
+            continue
+
+        if latest_timestamp is None or ts > latest_timestamp:
+            latest_timestamp = ts
+            latest_value = value
+
+    if latest_value is not None:
+        return _normalize_energy_kwh(latest_value)
+
+    # Fallback when timestamp is missing in all rows.
+    fallback_value: float | None = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for metric in metrics:
+            value = _as_float(row.get(metric))
+            if value is not None:
+                fallback_value = value
+
+    return _normalize_energy_kwh(fallback_value)
+
+
 def _energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
     """Calculate today's energy from detector day log payload."""
     return _latest_day_log_value(data, "energy")
-
-
 
 def _solar_energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
     """Calculate today's solar stage energy from detector day log payload."""
@@ -260,6 +311,43 @@ def _solar_available_power_kw(data: dict[str, Any]) -> float | None:
     return round(number, 3)
 
 
+ENERGY_TODAY_KEYS: tuple[str, ...] = (
+    "energy_today_kwh",
+    "today_kwh",
+    "energy.today_kwh",
+    "today_energy",
+    "daily_energy",
+    "day_energy",
+)
+
+SOLAR_ENERGY_TODAY_KEYS: tuple[str, ...] = (
+    "solar_today_energy",
+    "solar_energy_today",
+    "energy.solar_today_kwh",
+)
+
+ENERGY_TOTAL_LOG_KEYS: tuple[str, ...] = (
+    "total_energy",
+    "energy_total",
+    "lifetime_energy",
+)
+
+SOLAR_ENERGY_TOTAL_LOG_KEYS: tuple[str, ...] = (
+    "stage_solar_total_energy",
+    "solar_total_energy",
+    "pv_total_energy",
+    "solar_energy_total",
+)
+
+
+def _normalized_energy_from_candidates(
+    data: dict[str, Any],
+    candidates: tuple[str, ...],
+) -> float | None:
+    """Return normalized kWh using first matching candidate key."""
+    return _normalize_energy_kwh(_first_existing(data, candidates))
+
+
 @dataclass(frozen=True, kw_only=True)
 class NexblueSensorEntityDescription(SensorEntityDescription):
     """Nexblue sensor entity description."""
@@ -329,20 +417,7 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _energy_today_from_day_static_log(data)
-        or _normalize_energy_kwh(
-            _first_existing(
-                data,
-                (
-                    "energy_today_kwh",
-                    "today_kwh",
-                    "energy.today_kwh",
-                    "today_energy",
-                    "daily_energy",
-                    "solar_today_energy",
-                    "day_energy",
-                ),
-            )
-        ),
+        or _normalized_energy_from_candidates(data, ENERGY_TODAY_KEYS),
     ),
     NexblueSensorEntityDescription(
         key="solar_energy_today",
@@ -352,16 +427,7 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         value_fn=lambda data: _solar_energy_today_from_day_static_log(data)
-        or _normalize_energy_kwh(
-            _first_existing(
-                data,
-                (
-                    "solar_today_energy",
-                    "solar_energy_today",
-                    "energy.solar_today_kwh",
-                ),
-            )
-        ),
+        or _normalized_energy_from_candidates(data, SOLAR_ENERGY_TODAY_KEYS),
     ),
     NexblueSensorEntityDescription(
         key="energy_total",
@@ -370,18 +436,7 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _normalize_energy_kwh(
-            _first_existing(
-                data,
-                (
-                    "energy_total_kwh",
-                    "total_kwh",
-                    "energy.total_kwh",
-                    "total_energy",
-                    "solar_total_energy",
-                ),
-            )
-        ),
+        value_fn=lambda data: _latest_day_log_value_from_candidates(data, ENERGY_TOTAL_LOG_KEYS),
     ),
     NexblueSensorEntityDescription(
         key="solar_energy_total",
@@ -390,18 +445,7 @@ SENSOR_DESCRIPTIONS: tuple[NexblueSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        value_fn=lambda data: _normalize_energy_kwh(
-            _first_existing(
-                data,
-                (
-                    "stage_solar_total_energy",
-                    "solar_energy_total",
-                    "energy.solar_total_kwh",
-                    "pv_total_energy",
-                    "pv_energy_total",
-                ),
-            )
-        ),
+        value_fn=lambda data: _latest_day_log_value_from_candidates(data, SOLAR_ENERGY_TOTAL_LOG_KEYS),
     ),
     NexblueSensorEntityDescription(
         key="line_voltage",
