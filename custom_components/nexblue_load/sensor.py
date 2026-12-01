@@ -115,12 +115,8 @@ def _normalize_energy_kwh(value: Any) -> float | None:
     return round(number, 3)
 
 
-def _latest_day_log_value(data: dict[str, Any], metric: str) -> float | None:
-    """Return latest timestamped metric from detector day log payload.
-
-    The API may include historical cumulative-like spikes in the same payload.
-    Using the newest timestamped value avoids summing incompatible entries.
-    """
+def _sum_day_log_values(data: dict[str, Any], metric: str) -> float | None:
+    """Return accumulated metric from timestamped day log rows."""
     day_log = _first_existing(data, ("day_static_log",))
     if not isinstance(day_log, dict):
         return None
@@ -128,8 +124,8 @@ def _latest_day_log_value(data: dict[str, Any], metric: str) -> float | None:
     if not isinstance(rows, list):
         return None
 
-    latest_timestamp: int | float | None = None
-    latest_value: float | None = None
+    total = 0.0
+    has_timestamped_values = False
 
     for row in rows:
         if not isinstance(row, dict):
@@ -143,28 +139,31 @@ def _latest_day_log_value(data: dict[str, Any], metric: str) -> float | None:
         if value is None:
             continue
 
-        if latest_timestamp is None or ts > latest_timestamp:
-            latest_timestamp = ts
-            latest_value = value
+        has_timestamped_values = True
+        total += value
 
-    if latest_value is not None:
-        return _normalize_energy_kwh(latest_value)
+    if has_timestamped_values:
+        return _normalize_energy_kwh(total)
 
     # Fallback when timestamp is missing in all rows.
-    fallback_value: float | None = None
+    fallback_total = 0.0
+    has_fallback_values = False
     for row in rows:
         if not isinstance(row, dict):
             continue
         value = _as_float(row.get(metric))
         if value is None:
             continue
-        fallback_value = value
+        has_fallback_values = True
+        fallback_total += value
 
-    return _normalize_energy_kwh(fallback_value)
+    if not has_fallback_values:
+        return None
+    return _normalize_energy_kwh(fallback_total)
 
 
-def _latest_month_log_value(data: dict[str, Any], metric: str) -> float | None:
-    """Return latest timestamped metric from detector monthly log payload."""
+def _sum_month_log_values(data: dict[str, Any], metric: str) -> float | None:
+    """Return month-to-date metric from timestamped monthly log rows."""
     month_log = _first_existing(data, ("monthly_static_log",))
     if not isinstance(month_log, dict):
         return None
@@ -173,8 +172,8 @@ def _latest_month_log_value(data: dict[str, Any], metric: str) -> float | None:
     if not isinstance(rows, list):
         return None
 
-    latest_timestamp: int | float | None = None
-    latest_value: float | None = None
+    total = 0.0
+    has_timestamped_values = False
 
     for row in rows:
         if not isinstance(row, dict):
@@ -188,42 +187,46 @@ def _latest_month_log_value(data: dict[str, Any], metric: str) -> float | None:
         if value is None:
             continue
 
-        if latest_timestamp is None or ts > latest_timestamp:
-            latest_timestamp = ts
-            latest_value = value
+        has_timestamped_values = True
+        total += value
 
-    if latest_value is not None:
-        return _normalize_energy_kwh(latest_value)
+    if has_timestamped_values:
+        return _normalize_energy_kwh(total)
 
     # Fallback when timestamp is missing in all rows.
-    fallback_value: float | None = None
+    fallback_total = 0.0
+    has_fallback_values = False
     for row in rows:
         if not isinstance(row, dict):
             continue
         value = _as_float(row.get(metric))
-        if value is not None:
-            fallback_value = value
+        if value is None:
+            continue
+        has_fallback_values = True
+        fallback_total += value
 
-    return _normalize_energy_kwh(fallback_value)
+    if not has_fallback_values:
+        return None
+    return _normalize_energy_kwh(fallback_total)
 
 
 def _energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
     """Calculate today's energy from detector day log payload."""
-    return _latest_day_log_value(data, "energy")
+    return _sum_day_log_values(data, "energy")
 
 def _solar_energy_today_from_day_static_log(data: dict[str, Any]) -> float | None:
     """Calculate today's solar stage energy from detector day log payload."""
-    return _latest_day_log_value(data, "stage_solar_energy")
+    return _sum_day_log_values(data, "stage_solar_energy")
 
 
 def _energy_month_from_month_static_log(data: dict[str, Any]) -> float | None:
     """Calculate month-to-date energy from detector monthly log payload."""
-    return _latest_month_log_value(data, "energy")
+    return _sum_month_log_values(data, "energy")
 
 
 def _solar_energy_month_from_month_static_log(data: dict[str, Any]) -> float | None:
     """Calculate month-to-date solar energy from detector monthly log payload."""
-    return _latest_month_log_value(data, "stage_solar_energy")
+    return _sum_month_log_values(data, "stage_solar_energy")
 
 
 def _detector_power_w(data: dict[str, Any]) -> float | None:
